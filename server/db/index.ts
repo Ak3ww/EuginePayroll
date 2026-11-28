@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { Pool } from "pg";
 
 export type DbMode = "postgres" | "sqlite";
@@ -18,20 +17,30 @@ export interface DbClient {
 }
 
 let pgPool: Pool | null = null;
-let sqliteDb: DatabaseSync | null = null;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+let sqliteDb: any = null;
 
 function convertPgPlaceholdersToSqlite(sql: string): string {
-  // Converts $1, $2, ... to ? for node:sqlite
   return sql.replace(/\$\d+/g, "?");
 }
 
-function getSqlite(): DatabaseSync {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function getSqlite(): Promise<any> {
   if (!sqliteDb) {
-    const dataDir = path.resolve(process.cwd(), "data");
-    if (!fs.existsSync(dataDir)) {
-      fs.mkdirSync(dataDir, { recursive: true });
+    let DatabaseSync: new (path: string) => unknown;
+    try {
+      const mod = await import("node:sqlite");
+      DatabaseSync = mod.DatabaseSync;
+    } catch {
+      throw new Error(
+        "Database not configured: set DATABASE_URL (PostgreSQL / Neon / Supabase) in Vercel Environment Variables."
+      );
     }
-    const dbPath = path.join(dataDir, "eugine-payroll.db");
+    const baseDir = process.env.VERCEL ? "/tmp" : path.resolve(process.cwd(), "data");
+    if (!fs.existsSync(baseDir)) {
+      fs.mkdirSync(baseDir, { recursive: true });
+    }
+    const dbPath = path.join(baseDir, "eugine-payroll.db");
     sqliteDb = new DatabaseSync(dbPath);
     sqliteDb.exec("PRAGMA journal_mode = WAL;");
     sqliteDb.exec("PRAGMA foreign_keys = ON;");
@@ -69,7 +78,7 @@ export const db: DbClient = {
       return { rows: res.rows as T[], rowCount: res.rowCount ?? res.rows.length };
     }
 
-    const sqlite = getSqlite();
+    const sqlite = await getSqlite();
     const converted = convertPgPlaceholdersToSqlite(sql);
     const trimmed = converted.trim().toUpperCase();
     const stmt = sqlite.prepare(converted);
@@ -77,7 +86,7 @@ export const db: DbClient = {
       if (p === undefined) return null;
       if (typeof p === "boolean") return p ? 1 : 0;
       return p;
-    }) as (string | number | bigint | Uint8Array | null)[];
+    });
 
     if (trimmed.startsWith("SELECT") || trimmed.includes("RETURNING")) {
       const rows = stmt.all(...bindParams) as T[];
@@ -98,6 +107,7 @@ export const db: DbClient = {
       await getPgPool().query(sql);
       return;
     }
-    getSqlite().exec(sql);
+    const sqlite = await getSqlite();
+    sqlite.exec(sql);
   },
 };
