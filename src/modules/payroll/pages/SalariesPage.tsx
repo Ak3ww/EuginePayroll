@@ -1,9 +1,17 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Edit3, X } from "lucide-react";
+import { Edit3, Plus, Settings2, Trash2, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { BrandLoader, Money, PageHeader, SectionCard } from "@/components/kit";
+
+interface SalaryComponent {
+  id: string;
+  comp_key: string;
+  label: string;
+  kind: "allowance" | "deduction";
+  enabled: number;
+}
 
 interface SalaryRow {
   employee_id: string;
@@ -13,21 +21,24 @@ interface SalaryRow {
   department_name: string;
   ptkp_status: string;
   base_salary: number | null;
-  allowance_transport: number | null;
-  allowance_meal: number | null;
-  allowance_position: number | null;
-  allowance_creative: number | null;
-  effective_date: string | null;
+  component_values: Record<string, number>;
 }
 
 export default function SalariesPage() {
   const qc = useQueryClient();
   const [editing, setEditing] = useState<SalaryRow | null>(null);
+  const [showConfig, setShowConfig] = useState(false);
+
   const [baseSalary, setBaseSalary] = useState(0);
-  const [transport, setTransport] = useState(0);
-  const [meal, setMeal] = useState(0);
-  const [position, setPosition] = useState(0);
-  const [creative, setCreative] = useState(0);
+  const [compValues, setCompValues] = useState<Record<string, number>>({});
+
+  const [newCompLabel, setNewCompLabel] = useState("");
+  const [newCompKind, setNewCompKind] = useState<"allowance" | "deduction">("allowance");
+
+  const compQuery = useQuery({
+    queryKey: ["payroll", "components"],
+    queryFn: () => apiFetch<{ components: SalaryComponent[] }>("/api/payroll/components"),
+  });
 
   const query = useQuery({
     queryKey: ["payroll", "salaries"],
@@ -41,10 +52,7 @@ export default function SalariesPage() {
         body: JSON.stringify({
           employeeId: editing!.employee_id,
           baseSalary: Number(baseSalary),
-          allowanceTransport: Number(transport),
-          allowanceMeal: Number(meal),
-          allowancePosition: Number(position),
-          allowanceCreative: Number(creative),
+          componentValues: compValues,
           effectiveDate: new Date().toISOString().slice(0, 10),
           note: "Updated via Finance Salaries console",
         }),
@@ -57,22 +65,61 @@ export default function SalariesPage() {
     onError: (e) => toast.error(e.message),
   });
 
-  if (query.isLoading) return <BrandLoader />;
+  const addCompMut = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/payroll/components", {
+        method: "POST",
+        body: JSON.stringify({ label: newCompLabel, kind: newCompKind }),
+      }),
+    onSuccess: () => {
+      toast.success("Salary title added");
+      setNewCompLabel("");
+      void qc.invalidateQueries({ queryKey: ["payroll", "components"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  const toggleCompMut = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      apiFetch(`/api/payroll/components/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["payroll", "components"] }),
+  });
+
+  const deleteCompMut = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/payroll/components/${id}`, { method: "DELETE" }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["payroll", "components"] }),
+  });
+
+  if (query.isLoading || compQuery.isLoading) return <BrandLoader />;
+
+  const allComponents = compQuery.data?.components ?? [];
+  const enabledComponents = allComponents.filter((c) => c.enabled === 1);
 
   const openEdit = (row: SalaryRow) => {
     setEditing(row);
     setBaseSalary(Number(row.base_salary ?? 0));
-    setTransport(Number(row.allowance_transport ?? 0));
-    setMeal(Number(row.allowance_meal ?? 0));
-    setPosition(Number(row.allowance_position ?? 0));
-    setCreative(Number(row.allowance_creative ?? 0));
+    const vals: Record<string, number> = {};
+    for (const c of allComponents) {
+      vals[c.comp_key] = Number(row.component_values?.[c.comp_key] ?? 0);
+    }
+    setCompValues(vals);
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Salaries & Compensation Packages"
-        subtitle="Manage base salary and allowances (Transport, Meal, Position, Creative). Strictly isolated from HR."
+        subtitle="Configure which salary & BPJS component titles appear in Adjust Salary, and manage employee packages."
+        actions={
+          <button
+            type="button"
+            onClick={() => setShowConfig(true)}
+            className="inline-flex h-[44px] items-center gap-2 rounded border border-rule bg-paper-2 px-4 text-sm font-medium text-ink hover:border-accent hover:text-accent"
+          >
+            <Settings2 className="h-4 w-4" />
+            <span>Configure Salary Titles</span>
+          </button>
+        }
       />
 
       <SectionCard>
@@ -83,19 +130,22 @@ export default function SalariesPage() {
                 <th className="pb-3 pr-4">Employee</th>
                 <th className="pb-3 pr-4">PTKP</th>
                 <th className="pb-3 pr-4 text-right">Base Salary</th>
-                <th className="pb-3 pr-4 text-right">Allowances</th>
-                <th className="pb-3 pr-4 text-right">Total Package</th>
+                <th className="pb-3 pr-4 text-right">Allowances (+)</th>
+                <th className="pb-3 pr-4 text-right">BPJS / Deduct (-)</th>
+                <th className="pb-3 pr-4 text-right">Net Package</th>
                 <th className="pb-3">Edit</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-rule">
               {(query.data?.salaries ?? []).map((row) => {
-                const allow =
-                  Number(row.allowance_transport ?? 0) +
-                  Number(row.allowance_meal ?? 0) +
-                  Number(row.allowance_position ?? 0) +
-                  Number(row.allowance_creative ?? 0);
-                const total = Number(row.base_salary ?? 0) + allow;
+                let allow = 0;
+                let deduct = 0;
+                for (const c of enabledComponents) {
+                  const val = Number(row.component_values?.[c.comp_key] ?? 0);
+                  if (c.kind === "allowance") allow += val;
+                  else deduct += val;
+                }
+                const total = Number(row.base_salary ?? 0) + allow - deduct;
                 return (
                   <tr key={row.employee_id} className="hover:bg-paper-3/60">
                     <td className="py-3 pr-4">
@@ -110,6 +160,9 @@ export default function SalariesPage() {
                     </td>
                     <td className="py-3 pr-4 text-right text-muted">
                       <Money amount={allow} />
+                    </td>
+                    <td className="py-3 pr-4 text-right text-[var(--color-danger)]">
+                      <Money amount={deduct} />
                     </td>
                     <td className="py-3 pr-4 text-right font-semibold text-accent">
                       <Money amount={total} />
@@ -132,9 +185,10 @@ export default function SalariesPage() {
         </div>
       </SectionCard>
 
+      {/* Adjust Salary Modal (Dynamic Configured Titles) */}
       {editing && (
         <div className="fixed inset-0 z-[400] flex items-center justify-center bg-ink/30 p-4 backdrop-blur-[2px]">
-          <div className="wb-card w-full max-w-md p-6">
+          <div className="wb-card max-h-[90vh] w-full max-w-lg overflow-y-auto p-6">
             <div className="flex items-center justify-between border-b border-rule pb-3">
               <h2 className="font-display text-lg font-bold text-ink">Adjust Salary — {editing.full_name}</h2>
               <button type="button" onClick={() => setEditing(null)} className="rounded p-1 text-muted">
@@ -157,45 +211,30 @@ export default function SalariesPage() {
                   className="wb-input mt-1 w-full font-mono text-sm"
                 />
               </label>
-              <div className="grid grid-cols-2 gap-3">
-                <label className="block text-xs font-medium text-ink">
-                  Transport
-                  <input
-                    type="number"
-                    value={transport}
-                    onChange={(e) => setTransport(Number(e.target.value))}
-                    className="wb-input mt-1 w-full font-mono text-sm"
-                  />
-                </label>
-                <label className="block text-xs font-medium text-ink">
-                  Meal
-                  <input
-                    type="number"
-                    value={meal}
-                    onChange={(e) => setMeal(Number(e.target.value))}
-                    className="wb-input mt-1 w-full font-mono text-sm"
-                  />
-                </label>
-                <label className="block text-xs font-medium text-ink">
-                  Position
-                  <input
-                    type="number"
-                    value={position}
-                    onChange={(e) => setPosition(Number(e.target.value))}
-                    className="wb-input mt-1 w-full font-mono text-sm"
-                  />
-                </label>
-                <label className="block text-xs font-medium text-ink">
-                  Creative / Production
-                  <input
-                    type="number"
-                    value={creative}
-                    onChange={(e) => setCreative(Number(e.target.value))}
-                    className="wb-input mt-1 w-full font-mono text-sm"
-                  />
-                </label>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {enabledComponents.map((c) => (
+                  <label key={c.id} className="block text-xs font-medium text-ink">
+                    <span className="flex items-center justify-between">
+                      <span>{c.label}</span>
+                      <span className="font-mono text-[10px] uppercase text-muted">
+                        {c.kind === "allowance" ? "+ Earning" : "- Deduct"}
+                      </span>
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={compValues[c.comp_key] ?? 0}
+                      onChange={(e) =>
+                        setCompValues({ ...compValues, [c.comp_key]: Number(e.target.value) })
+                      }
+                      className="wb-input mt-1 w-full font-mono text-sm"
+                    />
+                  </label>
+                ))}
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+
+              <div className="flex justify-end gap-2 pt-3">
                 <button
                   type="button"
                   onClick={() => setEditing(null)}
@@ -211,6 +250,80 @@ export default function SalariesPage() {
                   Save Revision
                 </button>
               </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Configure Salary Titles Modal */}
+      {showConfig && (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-ink/30 p-4 backdrop-blur-[2px]">
+          <div className="wb-card max-h-[90vh] w-full max-w-lg overflow-y-auto p-6">
+            <div className="flex items-center justify-between border-b border-rule pb-3">
+              <div>
+                <h2 className="font-display text-lg font-bold text-ink">Configure Salary Titles</h2>
+                <p className="text-xs text-muted">Choose which titles appear in Adjust Salary (allowances &amp; BPJS).</p>
+              </div>
+              <button type="button" onClick={() => setShowConfig(false)} className="rounded p-1 text-muted">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-4 divide-y divide-rule">
+              {allComponents.map((c) => (
+                <div key={c.id} className="flex items-center justify-between py-2.5">
+                  <label className="flex items-center gap-2.5 text-sm font-medium text-ink">
+                    <input
+                      type="checkbox"
+                      checked={c.enabled === 1}
+                      onChange={(e) => toggleCompMut.mutate({ id: c.id, enabled: e.target.checked })}
+                      className="h-4 w-4 accent-accent"
+                    />
+                    <span>{c.label}</span>
+                    <span className="font-mono text-[10px] uppercase text-muted">({c.kind})</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => deleteCompMut.mutate(c.id)}
+                    className="rounded p-1 text-muted hover:text-[var(--color-danger)]"
+                    title="Remove title"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                addCompMut.mutate();
+              }}
+              className="mt-4 flex flex-wrap gap-2 border-t border-rule pt-4"
+            >
+              <input
+                required
+                value={newCompLabel}
+                onChange={(e) => setNewCompLabel(e.target.value)}
+                placeholder="New title (e.g. Tunjangan Internet)"
+                className="wb-input flex-1 text-sm"
+              />
+              <select
+                value={newCompKind}
+                onChange={(e) => setNewCompKind(e.target.value as "allowance" | "deduction")}
+                className="wb-input text-sm"
+              >
+                <option value="allowance">+ Allowance</option>
+                <option value="deduction">- Deduction / BPJS</option>
+              </select>
+              <button
+                type="submit"
+                disabled={addCompMut.isPending}
+                className="inline-flex h-[44px] items-center gap-1 rounded bg-accent px-4 text-sm font-medium text-accent-ink"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Add</span>
+              </button>
             </form>
           </div>
         </div>

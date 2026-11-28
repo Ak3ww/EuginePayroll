@@ -74,9 +74,100 @@ router.put("/rules", async (req, res, next) => {
   }
 });
 
-router.get("/salaries", async (req, res, next) => {
+router.get("/components", async (req, res, next) => {
   try {
     const { rows } = await db.query(
+      `SELECT * FROM salary_components WHERE company_id = $1 ORDER BY sort_order ASC, created_at ASC`,
+      [req.staff!.companyId]
+    );
+    res.json({ components: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/components", async (req, res, next) => {
+  try {
+    const schema = z.object({
+      label: z.string().min(2).max(60),
+      kind: z.enum(["allowance", "deduction"]).default("allowance"),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid component label" });
+      return;
+    }
+    const d = parsed.data;
+    const slug = d.label
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
+    const compKey = `${slug}_${crypto.randomUUID().slice(0, 4)}`;
+    const id = `sc_${crypto.randomUUID().slice(0, 8)}`;
+    await db.query(
+      `INSERT INTO salary_components (id, company_id, comp_key, label, kind, enabled, sort_order, created_at)
+       VALUES ($1,$2,$3,$4,$5,1,100,$6)`,
+      [id, req.staff!.companyId, compKey, d.label.trim(), d.kind, new Date().toISOString()]
+    );
+    res.status(201).json({ id, compKey });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch("/components/:id", async (req, res, next) => {
+  try {
+    const enabled = req.body?.enabled ? 1 : 0;
+    const label = typeof req.body?.label === "string" ? req.body.label.trim() : undefined;
+    if (label) {
+      await db.query(
+        `UPDATE salary_components SET label = $1, enabled = $2 WHERE id = $3 AND company_id = $4`,
+        [label, enabled, String(req.params.id), req.staff!.companyId]
+      );
+    } else {
+      await db.query(
+        `UPDATE salary_components SET enabled = $1 WHERE id = $2 AND company_id = $3`,
+        [enabled, String(req.params.id), req.staff!.companyId]
+      );
+    }
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/components/:id", async (req, res, next) => {
+  try {
+    await db.query(`DELETE FROM salary_components WHERE id = $1 AND company_id = $2`, [
+      String(req.params.id),
+      req.staff!.companyId,
+    ]);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get("/salaries", async (req, res, next) => {
+  try {
+    const companyId = req.staff!.companyId;
+    const { rows } = await db.query<{
+      employee_id: string;
+      employee_code: string;
+      full_name: string;
+      position_title: string;
+      ptkp_status: string;
+      npwp: string | null;
+      department_name: string;
+      salary_id: string | null;
+      base_salary: number | null;
+      allowance_transport: number | null;
+      allowance_meal: number | null;
+      allowance_position: number | null;
+      allowance_creative: number | null;
+      effective_date: string | null;
+      note: string | null;
+    }>(
       `SELECT e.id AS employee_id, e.employee_code, e.full_name, e.position_title, e.ptkp_status, e.npwp,
               d.name AS department_name,
               s.id AS salary_id, s.base_salary, s.allowance_transport, s.allowance_meal,
@@ -91,9 +182,37 @@ router.get("/salaries", async (req, res, next) => {
        )
        WHERE e.company_id = $1 AND e.status = 'active'
        ORDER BY e.employee_code ASC`,
-      [req.staff!.companyId]
+      [companyId]
     );
-    res.json({ salaries: rows });
+
+    const { rows: compVals } = await db.query<{
+      salary_structure_id: string;
+      comp_key: string;
+      amount: number;
+    }>(`SELECT salary_structure_id, comp_key, amount FROM salary_component_values`);
+
+    const valMap = new Map<string, Record<string, number>>();
+    for (const cv of compVals) {
+      const curr = valMap.get(cv.salary_structure_id) ?? {};
+      curr[cv.comp_key] = Number(cv.amount);
+      valMap.set(cv.salary_structure_id, curr);
+    }
+
+    const enriched = rows.map((r) => {
+      const legacy: Record<string, number> = {
+        transport: Number(r.allowance_transport ?? 0),
+        meal: Number(r.allowance_meal ?? 0),
+        position: Number(r.allowance_position ?? 0),
+        creative: Number(r.allowance_creative ?? 0),
+      };
+      const dynamic = r.salary_id ? valMap.get(r.salary_id) ?? {} : {};
+      return {
+        ...r,
+        component_values: { ...legacy, ...dynamic },
+      };
+    });
+
+    res.json({ salaries: enriched });
   } catch (err) {
     next(err);
   }
@@ -106,6 +225,7 @@ const updateSalarySchema = z.object({
   allowanceMeal: z.number().min(0).default(0),
   allowancePosition: z.number().min(0).default(0),
   allowanceCreative: z.number().min(0).default(0),
+  componentValues: z.record(z.number().min(0)).optional(),
   effectiveDate: z.string(),
   note: z.string().max(200).optional(),
 });
@@ -118,6 +238,12 @@ router.post("/salaries", async (req, res, next) => {
       return;
     }
     const d = parsed.data;
+    const cv = d.componentValues ?? {};
+    const transport = cv.transport ?? d.allowanceTransport;
+    const meal = cv.meal ?? d.allowanceMeal;
+    const position = cv.position ?? d.allowancePosition;
+    const creative = cv.creative ?? d.allowanceCreative;
+
     const id = `sal_${crypto.randomUUID().slice(0, 10)}`;
     await db.query(
       `INSERT INTO salary_structures (
@@ -129,16 +255,23 @@ router.post("/salaries", async (req, res, next) => {
         d.employeeId,
         req.staff!.companyId,
         d.baseSalary,
-        d.allowanceTransport,
-        d.allowanceMeal,
-        d.allowancePosition,
-        d.allowanceCreative,
+        transport,
+        meal,
+        position,
+        creative,
         d.effectiveDate,
         d.note || "Salary adjustment",
         req.staff!.sub,
         new Date().toISOString(),
       ]
     );
+
+    for (const [compKey, amount] of Object.entries(cv)) {
+      await db.query(
+        `INSERT INTO salary_component_values (id, salary_structure_id, comp_key, amount) VALUES ($1,$2,$3,$4)`,
+        [`scv_${crypto.randomUUID().slice(0, 10)}`, id, compKey, Number(amount)]
+      );
+    }
 
     await writeAuditLog({
       companyId: req.staff!.companyId,
@@ -222,10 +355,17 @@ router.post("/runs/generate", async (req, res, next) => {
       await db.query(`UPDATE payroll_runs SET rule_mode = $1 WHERE id = $2`, [rules.mode, runId]);
     }
 
+    const { rows: activeComponents } = await db.query<{ comp_key: string; kind: string }>(
+      `SELECT comp_key, kind FROM salary_components WHERE company_id = $1 AND enabled = 1`,
+      [companyId]
+    );
+    const compKindMap = new Map(activeComponents.map((c) => [c.comp_key, c.kind]));
+
     const { rows: employees } = await db.query<{
       id: string;
       ptkp_status: PtkpStatus;
       npwp: string | null;
+      salary_id: string | null;
       base_salary: number | null;
       allowance_transport: number | null;
       allowance_meal: number | null;
@@ -233,7 +373,7 @@ router.post("/runs/generate", async (req, res, next) => {
       allowance_creative: number | null;
     }>(
       `SELECT e.id, e.ptkp_status, e.npwp,
-              s.base_salary, s.allowance_transport, s.allowance_meal, s.allowance_position, s.allowance_creative
+              s.id AS salary_id, s.base_salary, s.allowance_transport, s.allowance_meal, s.allowance_position, s.allowance_creative
        FROM employees e
        LEFT JOIN salary_structures s ON s.id = (
          SELECT s2.id FROM salary_structures s2
@@ -251,11 +391,45 @@ router.post("/runs/generate", async (req, res, next) => {
 
     for (const emp of employees) {
       const baseSalary = Number(emp.base_salary ?? 0);
-      const allowances =
-        Number(emp.allowance_transport ?? 0) +
-        Number(emp.allowance_meal ?? 0) +
-        Number(emp.allowance_position ?? 0) +
-        Number(emp.allowance_creative ?? 0);
+      let allowances = 0;
+      let salaryDeductions = 0;
+
+      const legacyVals: Record<string, number> = {
+        transport: Number(emp.allowance_transport ?? 0),
+        meal: Number(emp.allowance_meal ?? 0),
+        position: Number(emp.allowance_position ?? 0),
+        creative: Number(emp.allowance_creative ?? 0),
+      };
+
+      const dynRows = emp.salary_id
+        ? (
+            await db.query<{ comp_key: string; amount: number }>(
+              `SELECT comp_key, amount FROM salary_component_values WHERE salary_structure_id = $1`,
+              [emp.salary_id]
+            )
+          ).rows
+        : [];
+
+      const mergedVals: Record<string, number> = { ...legacyVals };
+      for (const dr of dynRows) mergedVals[dr.comp_key] = Number(dr.amount);
+
+      for (const [k, amt] of Object.entries(mergedVals)) {
+        const kind = compKindMap.get(k);
+        if (kind === "allowance") allowances += Number(amt);
+        else if (kind === "deduction") salaryDeductions += Number(amt);
+      }
+
+      // Active Cashbon installment deduction
+      const cbRows = (
+        await db.query<{ remaining_amount: number; monthly_deduction: number }>(
+          `SELECT remaining_amount, monthly_deduction FROM cashbons WHERE employee_id = $1 AND company_id = $2 AND status = 'active' AND remaining_amount > 0`,
+          [emp.id, companyId]
+        )
+      ).rows;
+      let cashbonDeduction = 0;
+      for (const cb of cbRows) {
+        cashbonDeduction += Math.min(Number(cb.remaining_amount), Number(cb.monthly_deduction));
+      }
 
       // Sum approved overtime hours for this period
       const otRow = await db.queryOne<{ hours: number }>(
@@ -293,12 +467,16 @@ router.post("/runs/generate", async (req, res, next) => {
           unpaidLeaveDays,
           workingDaysInMonth: workingDays,
           reimbursements,
-          otherDeductions: 0,
+          otherDeductions: salaryDeductions + cashbonDeduction,
           ptkpStatus: emp.ptkp_status || "TK/0",
           hasNpwp: Boolean(emp.npwp && emp.npwp.trim().length > 0),
         },
         rules
       );
+      const noteWithCashbon =
+        cashbonDeduction > 0
+          ? `${calc.breakdownNote} · Cashbon: Rp ${cashbonDeduction.toLocaleString("id-ID")}`
+          : calc.breakdownNote;
 
       totalGross += calc.grossSalary;
       totalDeductions += calc.totalDeductions;
@@ -336,7 +514,7 @@ router.post("/runs/generate", async (req, res, next) => {
           calc.totalDeductions,
           calc.netSalary,
           calc.ruleModeUsed,
-          calc.breakdownNote,
+          noteWithCashbon,
           now,
         ]
       );
@@ -449,9 +627,30 @@ router.post("/runs/:id/status", async (req, res, next) => {
     } else {
       await db.query(
         `UPDATE payroll_runs SET status = 'paid', paid_at = $1 WHERE id = $2 AND company_id = $3`,
-        [now, req.params.id, companyId]
+        [now, String(req.params.id), companyId]
       );
-      await db.query(`UPDATE payslips SET status = 'paid' WHERE payroll_run_id = $1`, [req.params.id]);
+      await db.query(`UPDATE payslips SET status = 'paid' WHERE payroll_run_id = $1`, [String(req.params.id)]);
+
+      // Settle active cashbon installments for employees in this run
+      const { rows: runSlips } = await db.query<{ employee_id: string }>(
+        `SELECT employee_id FROM payslips WHERE payroll_run_id = $1`,
+        [String(req.params.id)]
+      );
+      for (const slip of runSlips) {
+        const { rows: activeCbs } = await db.query<{ id: string; remaining_amount: number; monthly_deduction: number }>(
+          `SELECT id, remaining_amount, monthly_deduction FROM cashbons WHERE employee_id = $1 AND company_id = $2 AND status = 'active' AND remaining_amount > 0`,
+          [slip.employee_id, companyId]
+        );
+        for (const cb of activeCbs) {
+          const nextRem = Math.max(0, Number(cb.remaining_amount) - Number(cb.monthly_deduction));
+          const nextSt = nextRem <= 0 ? "settled" : "active";
+          await db.query(`UPDATE cashbons SET remaining_amount = $1, status = $2 WHERE id = $3`, [
+            nextRem,
+            nextSt,
+            cb.id,
+          ]);
+        }
+      }
     }
 
     await writeAuditLog({

@@ -1,8 +1,10 @@
 import { lazy } from "react";
 import {
   Banknote,
+  Briefcase,
   CalendarDays,
   Clock,
+  HandCoins,
   LayoutDashboard,
   Percent,
   Receipt,
@@ -17,9 +19,11 @@ const DashboardPage = lazy(() => import("./platform/pages/DashboardPage"));
 const AuditLogPage = lazy(() => import("./platform/pages/AuditLogPage"));
 const UsersSecurityPage = lazy(() => import("./platform/pages/UsersSecurityPage"));
 const EmployeesPage = lazy(() => import("./people/pages/EmployeesPage"));
+const PositionsRolesPage = lazy(() => import("./people/pages/PositionsRolesPage"));
 const AttendancePage = lazy(() => import("./time/pages/AttendancePage"));
 const LeavePage = lazy(() => import("./leave/pages/LeavePage"));
 const ExpensesPage = lazy(() => import("./expenses/pages/ExpensesPage"));
+const CashbonPage = lazy(() => import("./expenses/pages/CashbonPage"));
 const PayrollSheetPage = lazy(() => import("./payroll/pages/PayrollSheetPage"));
 const SalariesPage = lazy(() => import("./payroll/pages/SalariesPage"));
 const TaxRulesPage = lazy(() => import("./payroll/pages/TaxRulesPage"));
@@ -47,9 +51,18 @@ export const modules: ModuleManifest[] = [
   },
   {
     id: "people",
-    routes: [{ path: "/people", element: <EmployeesPage />, roles: ALL_STAFF }],
-    nav: [{ key: "people.list", label: "Employees", href: "/people", icon: Users, group: "People", roles: ALL_STAFF, order: 10 }],
-    commands: [{ id: "cmd.people", label: "Employee Directory", href: "/people", icon: Users, roles: ALL_STAFF, keywords: ["staff", "nik", "ptkp"], group: "People" }],
+    routes: [
+      { path: "/people", element: <EmployeesPage />, roles: ALL_STAFF },
+      { path: "/positions", element: <PositionsRolesPage />, roles: ALL_STAFF },
+    ],
+    nav: [
+      { key: "people.list", label: "Employees", href: "/people", icon: Users, group: "People", roles: ALL_STAFF, order: 10 },
+      { key: "people.positions", label: "Positions & Roles", href: "/positions", icon: Briefcase, group: "People", roles: ALL_STAFF, order: 15 },
+    ],
+    commands: [
+      { id: "cmd.people", label: "Employee Directory", href: "/people", icon: Users, roles: ALL_STAFF, keywords: ["staff", "nik", "ptkp"], group: "People" },
+      { id: "cmd.positions", label: "Positions & Role Levels", href: "/positions", icon: Briefcase, roles: ALL_STAFF, keywords: ["position", "department", "role"], group: "People" },
+    ],
   },
   {
     id: "time",
@@ -63,8 +76,14 @@ export const modules: ModuleManifest[] = [
   },
   {
     id: "expenses",
-    routes: [{ path: "/expenses", element: <ExpensesPage />, roles: ALL_STAFF }],
-    nav: [{ key: "expenses.claims", label: "Expense Claims", href: "/expenses", icon: Receipt, group: "People", roles: ALL_STAFF, order: 40 }],
+    routes: [
+      { path: "/expenses", element: <ExpensesPage />, roles: ALL_STAFF },
+      { path: "/cashbon", element: <CashbonPage />, roles: ALL_STAFF },
+    ],
+    nav: [
+      { key: "expenses.claims", label: "Expense Claims", href: "/expenses", icon: Receipt, group: "People", roles: ALL_STAFF, order: 40 },
+      { key: "expenses.cashbon", label: "Cashbon", href: "/cashbon", icon: HandCoins, group: "People", roles: ALL_STAFF, order: 45 },
+    ],
   },
   {
     id: "payroll",

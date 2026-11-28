@@ -1,5 +1,5 @@
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { CalendarDays, Clock, FileText, Home, LogOut, Receipt } from "lucide-react";
+import { Banknote, CalendarDays, Clock, FileText, Home, LogOut, Receipt } from "lucide-react";
 import { useEmployeeAuth } from "@/context/EmployeeAuthContext";
 import { BrandLoader } from "@/components/kit";
 
@@ -9,6 +9,7 @@ const PORTAL_ITEMS = [
   { label: "Attendance", href: "/portal/attendance", icon: Clock },
   { label: "Leave", href: "/portal/leave", icon: CalendarDays },
   { label: "Expenses", href: "/portal/expenses", icon: Receipt },
+  { label: "Cashbon", href: "/portal/cashbon", icon: Banknote },
 ];
 
 export function PortalGuard() {

@@ -12,6 +12,8 @@ import attendanceRoutes from "./routes/attendance.js";
 import expensesRoutes from "./routes/expenses.js";
 import payrollRoutes from "./routes/payroll.js";
 import platformRoutes from "./routes/platform.js";
+import positionsRoutes from "./routes/positions.js";
+import cashbonRoutes from "./routes/cashbon.js";
 
 export const app = express();
 
@@ -61,5 +63,7 @@ app.use("/api/attendance", attendanceRoutes);
 app.use("/api/expenses", expensesRoutes);
 app.use("/api/payroll", payrollRoutes);
 app.use("/api/platform", platformRoutes);
+app.use("/api/positions", positionsRoutes);
+app.use("/api/cashbons", cashbonRoutes);
 
 app.use(errorHandler);

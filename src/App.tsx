@@ -10,6 +10,7 @@ import { PortalGuard } from "@/components/portal-shell/PortalShell";
 import { adminRoutes, homeForRole } from "@/modules/registry";
 import {
   PortalAttendancePage,
+  PortalCashbonPage,
   PortalExpensesPage,
   PortalHomePage,
   PortalLeavePage,
@@ -72,6 +73,7 @@ export default function App() {
                   <Route path="attendance" element={<PortalAttendancePage />} />
                   <Route path="leave" element={<PortalLeavePage />} />
                   <Route path="expenses" element={<PortalExpensesPage />} />
+                  <Route path="cashbon" element={<PortalCashbonPage />} />
                 </Route>
 
                 <Route path="*" element={<Navigate to="/" replace />} />

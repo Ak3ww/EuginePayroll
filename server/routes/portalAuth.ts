@@ -264,4 +264,46 @@ router.post("/expenses", requirePortalAuth, async (req, res, next) => {
   }
 });
 
+router.get("/cashbons", requirePortalAuth, async (req, res, next) => {
+  try {
+    const ctx = req.portalEmployee!;
+    const { rows } = await db.query(
+      `SELECT * FROM cashbons WHERE employee_id = $1 AND company_id = $2 ORDER BY created_at DESC`,
+      [ctx.employeeId, ctx.companyId]
+    );
+    res.json({ cashbons: rows });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/cashbons", requirePortalAuth, async (req, res, next) => {
+  try {
+    const ctx = req.portalEmployee!;
+    const schema = z.object({
+      amount: z.number().positive(),
+      installments: z.number().int().min(1).max(12).default(1),
+      reason: z.string().min(3).max(250),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid cashbon request" });
+      return;
+    }
+    const d = parsed.data;
+    const monthlyDeduction = Math.ceil(d.amount / d.installments);
+    const id = `cb_${crypto.randomUUID().slice(0, 8)}`;
+    await db.query(
+      `INSERT INTO cashbons (
+        id, employee_id, company_id, amount, remaining_amount, installments,
+        monthly_deduction, reason, status, created_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9)`,
+      [id, ctx.employeeId, ctx.companyId, d.amount, d.amount, d.installments, monthlyDeduction, d.reason.trim(), new Date().toISOString()]
+    );
+    res.status(201).json({ id });
+  } catch (err) {
+    next(err);
+  }
+});
+
 export default router;

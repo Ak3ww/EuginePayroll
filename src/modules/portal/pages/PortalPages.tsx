@@ -343,3 +343,115 @@ export function PortalExpensesPage() {
     </div>
   );
 }
+
+export function PortalCashbonPage() {
+  const qc = useQueryClient();
+  const [amount, setAmount] = useState(500_000);
+  const [installments, setInstallments] = useState(1);
+  const [reason, setReason] = useState("");
+
+  const query = useQuery({
+    queryKey: ["portal", "cashbons"],
+    queryFn: () =>
+      apiFetch<{
+        cashbons: Array<{
+          id: string;
+          amount: number;
+          remaining_amount: number;
+          installments: number;
+          monthly_deduction: number;
+          reason: string;
+          status: string;
+          created_at: string;
+        }>;
+      }>("/api/portal/cashbons"),
+  });
+
+  const submitMut = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/portal/cashbons", {
+        method: "POST",
+        body: JSON.stringify({ amount: Number(amount), installments: Number(installments), reason }),
+      }),
+    onSuccess: () => {
+      toast.success("Cashbon request submitted for HR & Finance review");
+      setReason("");
+      void qc.invalidateQueries({ queryKey: ["portal", "cashbons"] });
+    },
+    onError: (e) => toast.error(e.message),
+  });
+
+  return (
+    <div className="space-y-6">
+      <PageHeader title="My Cashbon (Salary Advance)" subtitle="Request a salary advance; active installments auto-deduct from monthly payroll." />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <SectionCard title="Request Cashbon" className="lg:col-span-5">
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              submitMut.mutate();
+            }}
+            className="space-y-3"
+          >
+            <label className="block text-xs font-medium text-ink">
+              Amount (IDR)
+              <input
+                required
+                type="number"
+                min={50000}
+                value={amount || ""}
+                onChange={(e) => setAmount(Number(e.target.value))}
+                className="wb-input mt-1 w-full font-mono text-sm"
+              />
+            </label>
+            <label className="block text-xs font-medium text-ink">
+              Installment Plan (Months)
+              <select
+                value={installments}
+                onChange={(e) => setInstallments(Number(e.target.value))}
+                className="wb-input mt-1 w-full text-sm"
+              >
+                <option value={1}>1x (Full next payroll)</option>
+                <option value={2}>2x Monthly</option>
+                <option value={3}>3x Monthly</option>
+                <option value={6}>6x Monthly</option>
+              </select>
+            </label>
+            <input
+              required
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Reason for cashbon…"
+              className="wb-input w-full text-sm"
+            />
+            <button type="submit" disabled={submitMut.isPending} className="inline-flex h-[44px] w-full items-center justify-center gap-2 rounded bg-accent text-sm font-medium text-accent-ink">
+              <Plus className="h-4 w-4" />
+              <span>Submit Cashbon</span>
+            </button>
+          </form>
+        </SectionCard>
+
+        <SectionCard title="Cashbon History" className="lg:col-span-7">
+          <div className="divide-y divide-rule">
+            {(query.data?.cashbons ?? []).map((cb) => (
+              <div key={cb.id} className="flex items-center justify-between py-3 text-sm">
+                <div>
+                  <p className="font-medium text-ink">{cb.reason}</p>
+                  <p className="font-mono text-xs text-muted">
+                    Cut: <Money amount={cb.monthly_deduction} />/mo ({cb.installments}x) · Rem: <Money amount={cb.remaining_amount} />
+                  </p>
+                </div>
+                <div className="text-right">
+                  <Money amount={cb.amount} className="font-semibold text-ink" />
+                  <div>
+                    <StatusBadge status={cb.status} />
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </SectionCard>
+      </div>
+    </div>
+  );
+}

@@ -182,6 +182,45 @@ export async function ensureDatabase(): Promise<void> {
       ip_address TEXT,
       created_at TEXT NOT NULL
     );`,
+    `CREATE TABLE IF NOT EXISTS positions (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      department_id TEXT,
+      role_level TEXT NOT NULL DEFAULT 'staff',
+      description TEXT,
+      created_at TEXT NOT NULL
+    );`,
+    `CREATE TABLE IF NOT EXISTS salary_components (
+      id TEXT PRIMARY KEY,
+      company_id TEXT NOT NULL,
+      comp_key TEXT NOT NULL,
+      label TEXT NOT NULL,
+      kind TEXT NOT NULL DEFAULT 'allowance',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      created_at TEXT NOT NULL
+    );`,
+    `CREATE TABLE IF NOT EXISTS salary_component_values (
+      id TEXT PRIMARY KEY,
+      salary_structure_id TEXT NOT NULL,
+      comp_key TEXT NOT NULL,
+      amount REAL NOT NULL DEFAULT 0
+    );`,
+    `CREATE TABLE IF NOT EXISTS cashbons (
+      id TEXT PRIMARY KEY,
+      employee_id TEXT NOT NULL,
+      company_id TEXT NOT NULL,
+      amount REAL NOT NULL,
+      remaining_amount REAL NOT NULL,
+      installments INTEGER NOT NULL DEFAULT 1,
+      monthly_deduction REAL NOT NULL,
+      reason TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      approved_by TEXT,
+      disbursed_by TEXT,
+      created_at TEXT NOT NULL
+    );`,
   ];
 
   for (const stmt of statements) {
@@ -189,6 +228,7 @@ export async function ensureDatabase(): Promise<void> {
   }
 
   await seedInitialData();
+  await seedExtendedData();
   initialized = true;
 }
 
@@ -517,4 +557,55 @@ async function seedInitialData(): Promise<void> {
       now,
     ]
   );
+}
+
+async function seedExtendedData(): Promise<void> {
+  const companyId = "comp_eugine_01";
+  const now = new Date().toISOString();
+
+  // Seed default positions if empty
+  const posCount = await db.queryOne<{ cnt: number }>(
+    `SELECT COUNT(*) AS cnt FROM positions WHERE company_id = $1`,
+    [companyId]
+  );
+  if (Number(posCount?.cnt ?? 0) === 0) {
+    const defaultPositions = [
+      { id: "pos_01", title: "Managing Editor", dept: "dept_editorial", level: "lead" },
+      { id: "pos_02", title: "Creative Copywriter", dept: "dept_editorial", level: "mid" },
+      { id: "pos_03", title: "Senior Video Producer", dept: "dept_video", level: "senior" },
+      { id: "pos_04", title: "Performance Marketing Lead", dept: "dept_growth", level: "lead" },
+      { id: "pos_05", title: "Full-Stack Engineer", dept: "dept_eng", level: "senior" },
+      { id: "pos_06", title: "People Operations Specialist", dept: "dept_ops", level: "mid" },
+    ];
+    for (const p of defaultPositions) {
+      await db.query(
+        `INSERT INTO positions (id, company_id, title, department_id, role_level, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6)`,
+        [p.id, companyId, p.title, p.dept, p.level, now]
+      );
+    }
+  }
+
+  // Seed default configurable salary component titles if empty
+  const compCount = await db.queryOne<{ cnt: number }>(
+    `SELECT COUNT(*) AS cnt FROM salary_components WHERE company_id = $1`,
+    [companyId]
+  );
+  if (Number(compCount?.cnt ?? 0) === 0) {
+    const defaults = [
+      { id: "sc_transport", key: "transport", label: "Transport", kind: "allowance", order: 10 },
+      { id: "sc_meal", key: "meal", label: "Meal", kind: "allowance", order: 20 },
+      { id: "sc_position", key: "position", label: "Position", kind: "allowance", order: 30 },
+      { id: "sc_creative", key: "creative", label: "Creative / Production", kind: "allowance", order: 40 },
+      { id: "sc_bpjs_kes", key: "bpjs_kes_manual", label: "BPJS Kesehatan", kind: "deduction", order: 50 },
+      { id: "sc_bpjs_tk", key: "bpjs_tk_manual", label: "BPJS Ketenagakerjaan", kind: "deduction", order: 60 },
+    ];
+    for (const c of defaults) {
+      await db.query(
+        `INSERT INTO salary_components (id, company_id, comp_key, label, kind, enabled, sort_order, created_at)
+         VALUES ($1,$2,$3,$4,$5,1,$6,$7)`,
+        [c.id, companyId, c.key, c.label, c.kind, c.order, now]
+      );
+    }
+  }
 }

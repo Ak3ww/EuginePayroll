@@ -6,3 +6,6 @@ data/*.db-wal
 data/*.db-shm
 .vercel
 *.local
+
+.vercel
+.env*
