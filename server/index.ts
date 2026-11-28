@@ -1,5 +1,5 @@
-import { app } from "./app";
-import { ensureDatabase } from "./db/schema";
+import { app } from "./app.js";
+import { ensureDatabase } from "./db/schema.js";
 
 const PORT = Number(process.env.PORT || 3001);
 

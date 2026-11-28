@@ -2,9 +2,9 @@ import { Router } from "express";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { z } from "zod";
-import { db } from "../db";
-import { hashSessionToken, requirePortalAuth } from "../middleware/auth";
-import { clearAuthCookie, loginRateLimiter, setAuthCookie, writeAuditLog } from "../middleware/security";
+import { db } from "../db/index.js";
+import { hashSessionToken, requirePortalAuth } from "../middleware/auth.js";
+import { clearAuthCookie, loginRateLimiter, setAuthCookie, writeAuditLog } from "../middleware/security.js";
 
 const router = Router();
 

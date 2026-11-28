@@ -2,16 +2,16 @@ import express from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
-import { ensureDatabase } from "./db/schema";
-import { getDbMode } from "./db";
-import { apiRateLimiter, errorHandler } from "./middleware/security";
-import authRoutes from "./routes/auth";
-import portalAuthRoutes from "./routes/portalAuth";
-import employeesRoutes from "./routes/employees";
-import attendanceRoutes from "./routes/attendance";
-import expensesRoutes from "./routes/expenses";
-import payrollRoutes from "./routes/payroll";
-import platformRoutes from "./routes/platform";
+import { ensureDatabase } from "./db/schema.js";
+import { getDbMode } from "./db/index.js";
+import { apiRateLimiter, errorHandler } from "./middleware/security.js";
+import authRoutes from "./routes/auth.js";
+import portalAuthRoutes from "./routes/portalAuth.js";
+import employeesRoutes from "./routes/employees.js";
+import attendanceRoutes from "./routes/attendance.js";
+import expensesRoutes from "./routes/expenses.js";
+import payrollRoutes from "./routes/payroll.js";
+import platformRoutes from "./routes/platform.js";
 
 export const app = express();
 

@@ -1,15 +1,15 @@
 import { Router } from "express";
 import crypto from "node:crypto";
 import { z } from "zod";
-import { db } from "../db";
-import { requireRole, requireStaff } from "../middleware/auth";
-import { writeAuditLog } from "../middleware/security";
+import { db } from "../db/index.js";
+import { requireRole, requireStaff } from "../middleware/auth.js";
+import { writeAuditLog } from "../middleware/security.js";
 import {
   calculatePayslip,
   DEFAULT_PAYROLL_RULES,
   type PayrollRuleConfig,
   type PtkpStatus,
-} from "../services/payrollEngine";
+} from "../services/payrollEngine.js";
 
 const router = Router();
 // Strict Money Isolation: ONLY owner and finance can access any payroll endpoint. HR receives 403.

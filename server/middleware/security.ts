@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import crypto from "node:crypto";
 import rateLimit from "express-rate-limit";
-import { db } from "../db";
+import { db } from "../db/index.js";
 
 export const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes

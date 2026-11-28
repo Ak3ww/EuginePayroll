@@ -1,7 +1,7 @@
 import { Router } from "express";
-import { db } from "../db";
-import { requireRole, requireStaff } from "../middleware/auth";
-import { writeAuditLog } from "../middleware/security";
+import { db } from "../db/index.js";
+import { requireRole, requireStaff } from "../middleware/auth.js";
+import { writeAuditLog } from "../middleware/security.js";
 
 const router = Router();
 router.use(requireStaff);

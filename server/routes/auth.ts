@@ -1,10 +1,10 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { db } from "../db";
-import { requireStaff, signStaffToken, type StaffRole } from "../middleware/auth";
-import { clearAuthCookie, loginRateLimiter, setAuthCookie, writeAuditLog } from "../middleware/security";
-import { buildOtpAuthUri, generateTotpSecret, verifyTotpToken } from "../services/totp";
+import { db } from "../db/index.js";
+import { requireStaff, signStaffToken, type StaffRole } from "../middleware/auth.js";
+import { clearAuthCookie, loginRateLimiter, setAuthCookie, writeAuditLog } from "../middleware/security.js";
+import { buildOtpAuthUri, generateTotpSecret, verifyTotpToken } from "../services/totp.js";
 
 const router = Router();
 

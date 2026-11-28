@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from "express";
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
-import { db } from "../db";
+import { db } from "../db/index.js";
 
 export type StaffRole = "owner" | "hr" | "finance";
 

@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
-import { db } from "./index";
-import { DEFAULT_PAYROLL_RULES } from "../services/payrollEngine";
+import { db } from "./index.js";
+import { DEFAULT_PAYROLL_RULES } from "../services/payrollEngine.js";
 
 let initialized = false;
 
