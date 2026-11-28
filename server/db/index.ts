@@ -48,9 +48,19 @@ async function getSqlite(): Promise<any> {
   return sqliteDb;
 }
 
+function getPgConnectionString(): string | undefined {
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.DATABASE_URL_DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.DATABASE_URL_POSTGRES_URL,
+  ];
+  return candidates.find((v) => typeof v === "string" && v.trim().length > 0)?.trim();
+}
+
 function getPgPool(): Pool {
   if (!pgPool) {
-    const connectionString = process.env.DATABASE_URL;
+    const connectionString = getPgConnectionString();
     if (!connectionString) {
       throw new Error("DATABASE_URL is not configured");
     }
@@ -64,7 +74,7 @@ function getPgPool(): Pool {
 }
 
 export function getDbMode(): DbMode {
-  return process.env.DATABASE_URL ? "postgres" : "sqlite";
+  return getPgConnectionString() ? "postgres" : "sqlite";
 }
 
 export const db: DbClient = {
