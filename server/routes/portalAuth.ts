@@ -5,6 +5,7 @@ import { z } from "zod";
 import { db } from "../db/index.js";
 import { hashSessionToken, requirePortalAuth } from "../middleware/auth.js";
 import { clearAuthCookie, loginRateLimiter, setAuthCookie, writeAuditLog } from "../middleware/security.js";
+import { enrichPayslips } from "../services/payslipEnricher.js";
 
 const router = Router();
 
@@ -128,14 +129,20 @@ router.get("/payslips", requirePortalAuth, async (req, res, next) => {
   try {
     const ctx = req.portalEmployee!;
     const { rows } = await db.query(
-      `SELECT p.*, r.status AS run_status, r.paid_at
+      `SELECT p.*, r.status AS run_status, r.paid_at,
+              e.employee_code, e.nik, e.full_name, e.position_title, e.employment_type,
+              e.bank_name, e.bank_account, e.bank_holder,
+              d.name AS department_name
        FROM payslips p
        JOIN payroll_runs r ON r.id = p.payroll_run_id
+       JOIN employees e ON e.id = p.employee_id
+       LEFT JOIN departments d ON d.id = e.department_id
        WHERE p.employee_id = $1 AND p.company_id = $2 AND r.status IN ('finalized', 'paid')
        ORDER BY p.period_month DESC`,
       [ctx.employeeId, ctx.companyId]
     );
-    res.json({ payslips: rows });
+    const enriched = await enrichPayslips(ctx.companyId, rows);
+    res.json({ payslips: enriched });
   } catch (err) {
     next(err);
   }

@@ -10,6 +10,7 @@ import {
   type PayrollRuleConfig,
   type PtkpStatus,
 } from "../services/payrollEngine.js";
+import { enrichPayslips } from "../services/payslipEnricher.js";
 
 const router = Router();
 // Strict Money Isolation: ONLY owner and finance can access any payroll endpoint. HR receives 403.
@@ -306,16 +307,19 @@ router.get("/runs", async (req, res, next) => {
 router.get("/runs/:month/payslips", async (req, res, next) => {
   try {
     const { rows } = await db.query(
-      `SELECT p.*, e.employee_code, e.full_name, e.position_title, e.bank_name, e.bank_account,
-              d.name AS department_name
+      `SELECT p.*, e.employee_code, e.nik, e.full_name, e.position_title, e.employment_type,
+              e.bank_name, e.bank_account, e.bank_holder,
+              r.paid_at, d.name AS department_name
        FROM payslips p
        JOIN employees e ON e.id = p.employee_id
+       JOIN payroll_runs r ON r.id = p.payroll_run_id
        LEFT JOIN departments d ON d.id = e.department_id
        WHERE p.company_id = $1 AND p.period_month = $2
        ORDER BY e.employee_code ASC`,
       [req.staff!.companyId, req.params.month]
     );
-    res.json({ payslips: rows });
+    const enriched = await enrichPayslips(req.staff!.companyId, rows);
+    res.json({ payslips: enriched });
   } catch (err) {
     next(err);
   }
