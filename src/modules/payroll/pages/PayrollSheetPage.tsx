@@ -41,6 +41,7 @@ export default function PayrollSheetPage() {
   const payslipsQuery = useQuery({
     queryKey: ["payroll", "payslips", month],
     queryFn: () => apiFetch<{ payslips: PayslipRow[] }>(`/api/payroll/runs/${month}/payslips`),
+    enabled: /^\d{4}-\d{2}$/.test(month),
   });
 
   const generateMut = useMutation({

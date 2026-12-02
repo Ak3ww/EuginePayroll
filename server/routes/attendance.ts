@@ -34,8 +34,9 @@ router.post("/", requireRole("owner", "hr"), async (req, res, next) => {
       clockIn: z.string().optional(),
       clockOut: z.string().optional(),
       status: z.enum(["present", "late", "absent", "remote"]).default("present"),
-      overtimeHours: z.number().min(0).max(12).default(0),
-      notes: z.string().max(200).optional(),
+      overtimeHours: z.number().min(0).max(200).default(0),
+      overtimeApproved: z.boolean().default(true),
+      notes: z.string().max(250).optional(),
     });
     const parsed = schema.safeParse(req.body);
     if (!parsed.success) {
@@ -47,7 +48,7 @@ router.post("/", requireRole("owner", "hr"), async (req, res, next) => {
     await db.query(
       `INSERT INTO attendance_logs (
         id, employee_id, company_id, work_date, clock_in, clock_out, status, overtime_hours, overtime_approved, notes, created_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,0,$9,$10)`,
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [
         id,
         d.employeeId,
@@ -57,11 +58,117 @@ router.post("/", requireRole("owner", "hr"), async (req, res, next) => {
         d.clockOut || "18:00",
         d.status,
         d.overtimeHours,
+        d.overtimeApproved ? 1 : 0,
         d.notes || null,
         new Date().toISOString(),
       ]
     );
+    await writeAuditLog({
+      companyId: req.staff!.companyId,
+      actorId: req.staff!.sub,
+      actorName: req.staff!.name,
+      actorRole: req.staff!.role,
+      action: "attendance.recorded",
+      targetType: "attendance",
+      targetId: id,
+      metadata: { employeeId: d.employeeId, workDate: d.workDate, overtimeHours: d.overtimeHours },
+      ipAddress: req.ip,
+    });
     res.status(201).json({ id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post("/monthly-recap", requireRole("owner", "hr"), async (req, res, next) => {
+  try {
+    const schema = z.object({
+      employeeId: z.string(),
+      periodMonth: z.string().regex(/^\d{4}-\d{2}$/),
+      presentDays: z.number().int().min(0).max(31).default(22),
+      absentDays: z.number().int().min(0).max(31).default(0),
+      overtimeHours: z.number().min(0).max(300).default(0),
+      overtimeApproved: z.boolean().default(true),
+      notes: z.string().max(200).optional(),
+    });
+    const parsed = schema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid monthly recap payload" });
+      return;
+    }
+    const d = parsed.data;
+    const companyId = req.staff!.companyId;
+    const recapPrefix = `[Rekap ${d.periodMonth}]`;
+
+    // Replace existing monthly recap for the same employee & period so edits are idempotent
+    await db.query(
+      `DELETE FROM attendance_logs WHERE employee_id = $1 AND company_id = $2 AND notes LIKE $3`,
+      [d.employeeId, companyId, `${recapPrefix}%`]
+    );
+
+    const id = `att_${crypto.randomUUID().slice(0, 10)}`;
+    const noteText = `${recapPrefix} Hadir ${d.presentDays}h · Tidak hadir ${d.absentDays}h${
+      d.notes?.trim() ? ` · ${d.notes.trim()}` : ""
+    }`;
+
+    await db.query(
+      `INSERT INTO attendance_logs (
+        id, employee_id, company_id, work_date, clock_in, clock_out, status, overtime_hours, overtime_approved, notes, created_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,'present',$7,$8,$9,$10)`,
+      [
+        id,
+        d.employeeId,
+        companyId,
+        `${d.periodMonth}-28`,
+        `${d.presentDays} hr`,
+        `${d.absentDays} abs`,
+        d.overtimeHours,
+        d.overtimeApproved ? 1 : 0,
+        noteText,
+        new Date().toISOString(),
+      ]
+    );
+
+    await writeAuditLog({
+      companyId,
+      actorId: req.staff!.sub,
+      actorName: req.staff!.name,
+      actorRole: req.staff!.role,
+      action: "attendance.monthly_recap_saved",
+      targetType: "attendance",
+      targetId: id,
+      metadata: {
+        employeeId: d.employeeId,
+        periodMonth: d.periodMonth,
+        presentDays: d.presentDays,
+        overtimeHours: d.overtimeHours,
+      },
+      ipAddress: req.ip,
+    });
+
+    res.status(201).json({ id });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete("/:id", requireRole("owner", "hr"), async (req, res, next) => {
+  try {
+    await db.query(`DELETE FROM attendance_logs WHERE id = $1 AND company_id = $2`, [
+      String(req.params.id),
+      req.staff!.companyId,
+    ]);
+    await writeAuditLog({
+      companyId: req.staff!.companyId,
+      actorId: req.staff!.sub,
+      actorName: req.staff!.name,
+      actorRole: req.staff!.role,
+      action: "attendance.deleted",
+      targetType: "attendance",
+      targetId: String(req.params.id),
+      ipAddress: req.ip,
+    });
+    res.json({ ok: true });
   } catch (err) {
     next(err);
   }

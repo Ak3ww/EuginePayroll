@@ -1,12 +1,12 @@
 import { Link, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { Banknote, CalendarDays, Clock, FileText, Home, LogOut, Receipt } from "lucide-react";
+import { Banknote, CalendarDays, FileText, Home, LogOut, Receipt } from "lucide-react";
 import { useEmployeeAuth } from "@/context/EmployeeAuthContext";
 import { BrandLoader } from "@/components/kit";
 
+// Employee self-clocking is hidden (kept intact in routes/API); Attendance & OT are managed by Owner/HR.
 const PORTAL_ITEMS = [
   { label: "Home", href: "/portal", icon: Home },
   { label: "Payslips", href: "/portal/payslips", icon: FileText },
-  { label: "Attendance", href: "/portal/attendance", icon: Clock },
   { label: "Leave", href: "/portal/leave", icon: CalendarDays },
   { label: "Expenses", href: "/portal/expenses", icon: Receipt },
   { label: "Cashbon", href: "/portal/cashbon", icon: Banknote },
