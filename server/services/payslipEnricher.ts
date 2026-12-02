@@ -1,6 +1,7 @@
 import { db } from "../db/index.js";
 
 export interface ItemizedLine {
+  comp_key: string;
   label: string;
   amount: number;
 }
@@ -13,6 +14,7 @@ export async function enrichPayslips<T extends Record<string, unknown>>(
   itemized_deductions: ItemizedLine[];
   cashbon_deduction: number;
   cashbon_remaining: number;
+  cashbon_remaining_months: number;
 }>> {
   if (rows.length === 0) return [];
 
@@ -72,9 +74,9 @@ export async function enrichPayslips<T extends Record<string, unknown>>(
     for (const c of components) {
       const amount = Number(merged[c.comp_key] ?? 0);
       if (c.kind === "allowance") {
-        itemizedAllowances.push({ label: c.label, amount });
+        itemizedAllowances.push({ comp_key: c.comp_key, label: c.label, amount });
       } else {
-        itemizedDeductions.push({ label: c.label, amount });
+        itemizedDeductions.push({ comp_key: c.comp_key, label: c.label, amount });
       }
     }
 
@@ -85,9 +87,13 @@ export async function enrichPayslips<T extends Record<string, unknown>>(
 
     let cashbonDeduction = 0;
     let cashbonRemaining = 0;
+    let cashbonRemainingMonths = 0;
     for (const cb of cbRows) {
-      cashbonDeduction += Math.min(Number(cb.remaining_amount), Number(cb.monthly_deduction));
-      cashbonRemaining += Number(cb.remaining_amount);
+      const rem = Number(cb.remaining_amount);
+      const cut = Math.max(1, Number(cb.monthly_deduction));
+      cashbonDeduction += Math.min(rem, cut);
+      cashbonRemaining += rem;
+      cashbonRemainingMonths = Math.max(cashbonRemainingMonths, Math.ceil(rem / cut));
     }
 
     results.push({
@@ -96,6 +102,7 @@ export async function enrichPayslips<T extends Record<string, unknown>>(
       itemized_deductions: itemizedDeductions,
       cashbon_deduction: cashbonDeduction,
       cashbon_remaining: cashbonRemaining,
+      cashbon_remaining_months: cashbonRemainingMonths,
     });
   }
 

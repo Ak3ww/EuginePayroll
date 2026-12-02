@@ -247,10 +247,10 @@ async function seedInitialData(): Promise<void> {
      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
       companyId,
-      "Eugine Media Group",
+      "PT Eugine Media Group",
       "eugine-media-group",
       "09.452.118.4-012.000",
-      "Jl. Kemang Raya No. 48, Jakarta Selatan 12730",
+      "Puri Nirwana 3 Blok CC No.1, Karadenan, Cibinong, Kab. Bogor",
       JSON.stringify(DEFAULT_PAYROLL_RULES),
       22,
       0,
@@ -593,11 +593,12 @@ async function seedExtendedData(): Promise<void> {
   );
   if (Number(compCount?.cnt ?? 0) === 0) {
     const defaults = [
-      { id: "sc_transport", key: "transport", label: "Transport", kind: "allowance", order: 10 },
-      { id: "sc_meal", key: "meal", label: "Meal", kind: "allowance", order: 20 },
-      { id: "sc_position", key: "position", label: "Position", kind: "allowance", order: 30 },
+      { id: "sc_position", key: "position", label: "Tunjangan Jabatan", kind: "allowance", order: 10 },
+      { id: "sc_transport", key: "transport", label: "Tunjangan Transportasi", kind: "allowance", order: 20 },
+      { id: "sc_meal", key: "meal", label: "Tunjangan Meal", kind: "allowance", order: 30 },
       { id: "sc_creative", key: "creative", label: "Creative / Production", kind: "allowance", order: 40 },
-      { id: "sc_bpjs_kes", key: "bpjs_kes_manual", label: "BPJS Kesehatan", kind: "deduction", order: 50 },
+      { id: "sc_tabungan", key: "tabungan_mandiri", label: "Tabungan Mandiri", kind: "deduction", order: 45 },
+      { id: "sc_bpjs_kes", key: "bpjs_kes_manual", label: "BPJS Kesehatan", kind: "allowance", order: 50 },
       { id: "sc_bpjs_tk", key: "bpjs_tk_manual", label: "BPJS Ketenagakerjaan", kind: "deduction", order: 60 },
     ];
     for (const c of defaults) {
@@ -605,6 +606,52 @@ async function seedExtendedData(): Promise<void> {
         `INSERT INTO salary_components (id, company_id, comp_key, label, kind, enabled, sort_order, created_at)
          VALUES ($1,$2,$3,$4,$5,1,$6,$7)`,
         [c.id, companyId, c.key, c.label, c.kind, c.order, now]
+      );
+    }
+  } else {
+    // Sync existing DB to match PT Eugine Media Group docs categories
+    await db.query(
+      `UPDATE companies SET name = 'PT Eugine Media Group', address = 'Puri Nirwana 3 Blok CC No.1, Karadenan, Cibinong, Kab. Bogor' WHERE id = $1 AND address LIKE '%Kemang%'`,
+      [companyId]
+    );
+
+    const hasNetworking = await db.queryOne<{ id: string }>(
+      `SELECT id FROM departments WHERE company_id = $1 AND code = 'NET'`,
+      [companyId]
+    );
+    if (!hasNetworking) {
+      await db.query(
+        `INSERT INTO departments (id, company_id, name, code, lead_name, created_at) VALUES ($1,$2,'Networking','NET','Raka Haryadi',$3)`,
+        ["dept_net", companyId, now]
+      );
+    }
+
+    const hasHeadNoc = await db.queryOne<{ id: string }>(
+      `SELECT id FROM positions WHERE company_id = $1 AND title = 'Head NOC & ADMIN'`,
+      [companyId]
+    );
+    if (!hasHeadNoc) {
+      await db.query(
+        `INSERT INTO positions (id, company_id, title, department_id, role_level, created_at) VALUES ($1,$2,'Head NOC & ADMIN','dept_net','lead',$3)`,
+        ["pos_noc", companyId, now]
+      );
+    }
+
+    // Align default English component labels to Indonesian Slip Gaji categories if still unmodified
+    await db.query(`UPDATE salary_components SET label = 'Tunjangan Jabatan', sort_order = 10 WHERE id = 'sc_position' AND label = 'Position'`);
+    await db.query(`UPDATE salary_components SET label = 'Tunjangan Transportasi', sort_order = 20 WHERE id = 'sc_transport' AND label = 'Transport'`);
+    await db.query(`UPDATE salary_components SET label = 'Tunjangan Meal', sort_order = 30 WHERE id = 'sc_meal' AND label = 'Meal'`);
+    await db.query(`UPDATE salary_components SET kind = 'allowance', sort_order = 50 WHERE id = 'sc_bpjs_kes'`);
+
+    const hasTabungan = await db.queryOne<{ id: string }>(
+      `SELECT id FROM salary_components WHERE company_id = $1 AND comp_key = 'tabungan_mandiri'`,
+      [companyId]
+    );
+    if (!hasTabungan) {
+      await db.query(
+        `INSERT INTO salary_components (id, company_id, comp_key, label, kind, enabled, sort_order, created_at)
+         VALUES ($1,$2,'tabungan_mandiri','Tabungan Mandiri','deduction',1,45,$3)`,
+        ["sc_tabungan", companyId, now]
       );
     }
   }

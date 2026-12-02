@@ -118,19 +118,29 @@ router.post("/components", async (req, res, next) => {
 
 router.patch("/components/:id", async (req, res, next) => {
   try {
-    const enabled = req.body?.enabled ? 1 : 0;
+    const enabled = req.body?.enabled !== undefined ? (req.body.enabled ? 1 : 0) : undefined;
+    const kind = req.body?.kind === "allowance" || req.body?.kind === "deduction" ? req.body.kind : undefined;
     const label = typeof req.body?.label === "string" ? req.body.label.trim() : undefined;
-    if (label) {
-      await db.query(
-        `UPDATE salary_components SET label = $1, enabled = $2 WHERE id = $3 AND company_id = $4`,
-        [label, enabled, String(req.params.id), req.staff!.companyId]
-      );
-    } else {
-      await db.query(
-        `UPDATE salary_components SET enabled = $1 WHERE id = $2 AND company_id = $3`,
-        [enabled, String(req.params.id), req.staff!.companyId]
-      );
+
+    const current = await db.queryOne<{ label: string; kind: string; enabled: number }>(
+      `SELECT label, kind, enabled FROM salary_components WHERE id = $1 AND company_id = $2`,
+      [String(req.params.id), req.staff!.companyId]
+    );
+    if (!current) {
+      res.status(404).json({ error: "Component not found" });
+      return;
     }
+
+    await db.query(
+      `UPDATE salary_components SET label = $1, kind = $2, enabled = $3 WHERE id = $4 AND company_id = $5`,
+      [
+        label || current.label,
+        kind || current.kind,
+        enabled !== undefined ? enabled : current.enabled,
+        String(req.params.id),
+        req.staff!.companyId,
+      ]
+    );
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -552,7 +562,8 @@ router.post("/runs/generate", async (req, res, next) => {
 router.patch("/payslips/:id", async (req, res, next) => {
   try {
     const bonus = Number(req.body?.bonus ?? 0);
-    const otherDeductions = Number(req.body?.otherDeductions ?? 0);
+    const otherDeductions =
+      req.body?.otherDeductions !== undefined ? Number(req.body.otherDeductions) : undefined;
     const existing = await db.queryOne<{
       id: string;
       payroll_run_id: string;
@@ -562,7 +573,11 @@ router.patch("/payslips/:id", async (req, res, next) => {
       overtime_hours: number;
       unpaid_leave_days: number;
       reimbursements: number;
-    }>(`SELECT * FROM payslips WHERE id = $1 AND company_id = $2`, [req.params.id, req.staff!.companyId]);
+      other_deductions: number;
+    }>(`SELECT * FROM payslips WHERE id = $1 AND company_id = $2`, [
+      String(req.params.id),
+      req.staff!.companyId,
+    ]);
 
     if (!existing) {
       res.status(404).json({ error: "Payslip not found" });
@@ -584,7 +599,7 @@ router.patch("/payslips/:id", async (req, res, next) => {
         unpaidLeaveDays: Number(existing.unpaid_leave_days),
         workingDaysInMonth: workingDays,
         reimbursements: Number(existing.reimbursements),
-        otherDeductions,
+        otherDeductions: otherDeductions ?? Number(existing.other_deductions ?? 0),
         ptkpStatus: emp?.ptkp_status || "TK/0",
         hasNpwp: Boolean(emp?.npwp),
       },

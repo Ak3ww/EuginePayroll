@@ -56,7 +56,7 @@ const createEmployeeSchema = z.object({
   ptkpStatus: z.enum(["TK/0", "TK/1", "TK/2", "TK/3", "K/0", "K/1", "K/2", "K/3"]).default("TK/0"),
   departmentId: z.string().min(2),
   positionTitle: z.string().min(2).max(100),
-  employmentType: z.enum(["full_time", "contract", "freelance"]).default("full_time"),
+  employmentType: z.string().min(2).max(40).default("PKT II"),
   joinDate: z.string().min(8),
   bankName: z.string().max(50).optional(),
   bankAccount: z.string().max(50).optional(),

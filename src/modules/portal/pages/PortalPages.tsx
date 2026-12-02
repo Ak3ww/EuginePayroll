@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Clock, Download, Plus } from "lucide-react";
+import { Clock, Download, Eye, Plus, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useEmployeeAuth } from "@/context/EmployeeAuthContext";
 import { downloadPayslipPdf, formatMonthLabel, type PayslipPdfInput } from "@/lib/format";
+import { SlipGajiPreviewBody } from "@/modules/payroll/pages/PayrollSheetPage";
 import { BrandLoader, EmptyState, Money, PageHeader, SectionCard, StatTile, StatusBadge } from "@/components/kit";
 
 export function PortalHomePage() {
@@ -38,6 +39,7 @@ export function PortalHomePage() {
 
 export function PortalPayslipsPage() {
   const { employee } = useEmployeeAuth();
+  const [preview, setPreview] = useState<PayslipPdfInput | null>(null);
   const query = useQuery({
     queryKey: ["portal", "payslips"],
     queryFn: () => apiFetch<{ payslips: PayslipPdfInput[] }>("/api/portal/payslips"),
@@ -46,56 +48,93 @@ export function PortalPayslipsPage() {
   if (query.isLoading) return <BrandLoader />;
   const list = query.data?.payslips ?? [];
 
+  const hydrate = (p: PayslipPdfInput): PayslipPdfInput => ({
+    ...p,
+    employee_code: p.employee_code || employee?.employee_code || "",
+    nik: p.nik || employee?.nik,
+    full_name: p.full_name || employee?.full_name || "",
+    position_title: p.position_title || employee?.position_title || "",
+    department_name: p.department_name || employee?.department_name || undefined,
+    bank_name: p.bank_name || employee?.bank_name,
+    bank_account: p.bank_account || employee?.bank_account,
+  });
+
   return (
     <div className="space-y-6">
-      <PageHeader title="My Payslips" subtitle="Download finalized & paid monthly payslips as PDF." />
+      <PageHeader title="Slip Gaji Saya" subtitle="Lihat rincian penerimaan & potongan atau unduh Slip Gaji PDF." />
       <SectionCard>
         {list.length === 0 ? (
           <EmptyState
-            title="No finalized payslips yet"
-            description="Once Finance finalizes a payroll run for your period, your payslip will appear here."
+            title="Belum ada slip gaji yang difinalisasi"
+            description="Setelah Finance memfinalisasi payroll periode berjalan, slip gaji Anda akan muncul di sini."
           />
         ) : (
           <div className="divide-y divide-rule">
-            {list.map((p) => (
-              <div key={p.period_month} className="flex flex-wrap items-center justify-between gap-4 py-4">
-                <div>
-                  <p className="font-display text-base font-semibold text-ink">{formatMonthLabel(p.period_month)}</p>
-                  <p className="font-mono text-xs text-muted">
-                    Gross: <Money amount={p.gross_salary} /> · Deductions: <Money amount={p.total_deductions} />
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <div className="text-right">
-                    <Money amount={p.net_salary} className="text-base font-bold text-accent" />
-                    <div>
-                      <StatusBadge status={p.status} />
-                    </div>
+            {list.map((p) => {
+              const full = hydrate(p);
+              return (
+                <div key={p.period_month} className="flex flex-wrap items-center justify-between gap-4 py-4">
+                  <div>
+                    <p className="font-display text-base font-semibold text-ink">{formatMonthLabel(p.period_month)}</p>
+                    <p className="font-mono text-xs text-muted">
+                      Penerimaan: <Money amount={p.gross_salary + p.reimbursements} /> · Potongan:{" "}
+                      <Money amount={p.total_deductions} />
+                    </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadPayslipPdf({
-                        ...p,
-                        employee_code: employee?.employee_code ?? "",
-                        full_name: employee?.full_name ?? "",
-                        position_title: employee?.position_title ?? "",
-                        department_name: employee?.department_name ?? undefined,
-                        bank_name: employee?.bank_name,
-                        bank_account: employee?.bank_account,
-                      })
-                    }
-                    className="inline-flex h-[44px] items-center gap-2 rounded border border-rule px-3.5 font-mono text-xs text-ink hover:border-accent hover:text-accent"
-                  >
-                    <Download className="h-4 w-4" />
-                    <span>PDF</span>
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <div className="text-right">
+                      <Money amount={p.net_salary} className="text-base font-bold text-accent" />
+                      <div>
+                        <StatusBadge status={p.status} />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setPreview(full)}
+                      className="inline-flex h-[44px] items-center gap-1.5 rounded border border-rule px-3 font-mono text-xs text-ink hover:border-accent hover:text-accent"
+                    >
+                      <Eye className="h-4 w-4" />
+                      <span>Lihat</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => downloadPayslipPdf(full)}
+                      className="inline-flex h-[44px] items-center gap-1.5 rounded border border-rule px-3 font-mono text-xs text-ink hover:border-accent hover:text-accent"
+                    >
+                      <Download className="h-4 w-4" />
+                      <span>PDF</span>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </SectionCard>
+
+      {preview && (
+        <div className="fixed inset-0 z-[400] flex items-center justify-center bg-ink/30 p-4 backdrop-blur-[2px]">
+          <div className="wb-card max-h-[92vh] w-full max-w-3xl overflow-y-auto p-6">
+            <div className="mb-4 flex items-center justify-between border-b border-rule pb-3">
+              <h2 className="font-display text-lg font-bold text-ink">Slip Gaji — {formatMonthLabel(preview.period_month)}</h2>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadPayslipPdf(preview)}
+                  className="inline-flex h-9 items-center gap-1.5 rounded bg-accent px-3 font-mono text-xs font-medium text-accent-ink"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>Download PDF</span>
+                </button>
+                <button type="button" onClick={() => setPreview(null)} className="rounded p-1.5 text-muted hover:bg-paper-3">
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <SlipGajiPreviewBody p={preview} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

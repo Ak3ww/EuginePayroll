@@ -178,7 +178,7 @@ export default function AuthPage() {
       </div>
 
       <footer className="mx-auto flex w-full max-w-5xl items-center justify-between border-t border-rule pt-4 font-mono text-xs text-muted">
-        <span>Eugine Media Group · Jakarta</span>
+        <span>PT Eugine Media Group · Cibinong, Kab. Bogor</span>
         <span>HTTP-Only Cookie + RBAC + Audit Trail</span>
       </footer>
     </div>

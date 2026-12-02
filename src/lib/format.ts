@@ -23,7 +23,7 @@ export function formatMonthLabel(periodMonth: string): string {
   return new Intl.DateTimeFormat("id-ID", { month: "long", year: "numeric" }).format(date);
 }
 
-function formatPaymentDate(periodMonth: string, paidAt?: string | null): string {
+export function formatPaymentDate(periodMonth: string, paidAt?: string | null): string {
   if (paidAt) {
     const d = new Date(paidAt);
     if (!Number.isNaN(d.getTime())) {
@@ -38,20 +38,23 @@ function formatPaymentDate(periodMonth: string, paidAt?: string | null): string 
   return new Intl.DateTimeFormat("id-ID", { day: "2-digit", month: "long", year: "numeric" }).format(new Date());
 }
 
-function formatEmploymentStatus(empType?: string | null): string {
-  switch ((empType || "").toLowerCase()) {
+export function formatEmploymentStatus(empType?: string | null): string {
+  const raw = (empType || "").trim();
+  if (!raw) return "PKT II";
+  switch (raw.toLowerCase()) {
     case "full_time":
-      return "Karyawan Tetap (PKT)";
+      return "PKT II";
     case "contract":
-      return "Kontrak (PKWT)";
+      return "PKWT";
     case "freelance":
-      return "Freelance / Kontributor";
+      return "Freelance";
     default:
-      return "Karyawan Aktif";
+      return raw;
   }
 }
 
 export interface ItemizedComponent {
+  comp_key?: string;
   label: string;
   amount: number;
 }
@@ -89,6 +92,7 @@ export interface PayslipPdfInput {
   itemized_deductions?: ItemizedComponent[];
   cashbon_deduction?: number;
   cashbon_remaining?: number;
+  cashbon_remaining_months?: number;
 }
 
 /**
@@ -227,64 +231,116 @@ export function downloadPayslipPdf(p: PayslipPdfInput): void {
 
   const metaEndY = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 185;
 
-  // 4. BUILD ITEMIZED EARNINGS (A) & DEDUCTIONS (B) ROWS
-  const earningsRows: Array<{ label: string; amount: number }> = [
+  // 4. BUILD ITEMIZED EARNINGS (A) & DEDUCTIONS (B) ROWS MATCHING DOC CATEGORIES
+  const findAllowance = (key: string) =>
+    p.itemized_allowances?.find((x) => x.comp_key === key);
+  const findDeduction = (key: string) =>
+    p.itemized_deductions?.find((x) => x.comp_key === key);
+
+  const earningsRows: Array<{ label: string; amount: number; unit?: string; customDisplay?: string }> = [
     { label: "Gaji Pokok (Basic Salary)", amount: Number(p.base_salary || 0) },
   ];
 
   if (p.itemized_allowances && p.itemized_allowances.length > 0) {
-    for (const item of p.itemized_allowances) {
-      earningsRows.push({ label: item.label, amount: Number(item.amount || 0) });
-    }
-  } else {
-    earningsRows.push({ label: "Tunjangan Tetap & Lainnya", amount: Number(p.allowances || 0) });
-  }
+    const pos = findAllowance("position");
+    const trp = findAllowance("transport");
+    const bpjsKesAllow = findAllowance("bpjs_kes_manual");
 
-  earningsRows.push(
-    {
+    earningsRows.push({
+      label: "Tunjangan Jabatan",
+      amount: Number(pos?.amount || 0),
+    });
+    earningsRows.push({
+      label: "Tunjangan Transportasi",
+      amount: Number(trp?.amount || 0),
+    });
+    earningsRows.push({
       label: p.overtime_hours > 0 ? `Tunjangan Lembur (${p.overtime_hours} jam)` : "Tunjangan Lembur",
       amount: Number(p.overtime_pay || 0),
-    },
-    { label: "Bonus Kinerja / Insentif", amount: Number(p.bonus || 0) },
-    { label: "Reimbursement / Klaim", amount: Number(p.reimbursements || 0) }
-  );
-
-  const deductionsRows: Array<{ label: string; amount: number }> = [
-    { label: "PPh Pasal 21 (TER / Progresif)", amount: Number(p.pph21_tax || 0) },
-  ];
-
-  // Combine itemized salary-level deductions (e.g., manual BPJS Kesehatan/TK) cleanly
-  if (p.itemized_deductions && p.itemized_deductions.length > 0) {
-    let matchedStatutoryKes = false;
-    let matchedStatutoryTk = false;
-    for (const d of p.itemized_deductions) {
-      let amt = Number(d.amount || 0);
-      if (d.label.toLowerCase().includes("bpjs kesehatan")) {
-        amt += Number(p.bpjs_kes_employee || 0);
-        matchedStatutoryKes = true;
-      } else if (d.label.toLowerCase().includes("bpjs ketenagakerjaan")) {
-        amt += Number(p.bpjs_tk_employee || 0);
-        matchedStatutoryTk = true;
+    });
+    earningsRows.push({
+      label: "Bonus Kinerja / Insentif",
+      amount: Number(p.bonus || 0),
+    });
+    if (bpjsKesAllow) {
+      earningsRows.push({
+        label: "BPJS Kesehatan",
+        amount: Number(bpjsKesAllow.amount || 0),
+      });
+    }
+    // Any other enabled allowance titles (Meal, Creative, custom titles) with non-zero amount
+    for (const item of p.itemized_allowances) {
+      if (["position", "transport", "bpjs_kes_manual"].includes(item.comp_key || "")) continue;
+      if (Number(item.amount || 0) > 0) {
+        earningsRows.push({ label: item.label, amount: Number(item.amount) });
       }
-      deductionsRows.push({ label: d.label, amount: amt });
-    }
-    if (!matchedStatutoryKes && Number(p.bpjs_kes_employee || 0) > 0) {
-      deductionsRows.push({ label: "BPJS Kesehatan", amount: Number(p.bpjs_kes_employee) });
-    }
-    if (!matchedStatutoryTk && Number(p.bpjs_tk_employee || 0) > 0) {
-      deductionsRows.push({ label: "BPJS Ketenagakerjaan", amount: Number(p.bpjs_tk_employee) });
     }
   } else {
-    deductionsRows.push(
-      { label: "BPJS Kesehatan", amount: Number(p.bpjs_kes_employee || 0) },
-      { label: "BPJS Ketenagakerjaan", amount: Number(p.bpjs_tk_employee || 0) }
+    earningsRows.push(
+      { label: "Tunjangan Jabatan & Transportasi", amount: Number(p.allowances || 0) },
+      {
+        label: p.overtime_hours > 0 ? `Tunjangan Lembur (${p.overtime_hours} jam)` : "Tunjangan Lembur",
+        amount: Number(p.overtime_pay || 0),
+      },
+      { label: "Bonus Kinerja / Insentif", amount: Number(p.bonus || 0) }
     );
   }
 
-  deductionsRows.push(
-    { label: "Potongan Cashbon / Pinjaman", amount: Number(p.cashbon_deduction || 0) },
-    { label: "Potongan Cuti Tidak Dibayar", amount: Number(p.unpaid_leave_deduction || 0) }
-  );
+  if (Number(p.reimbursements || 0) > 0) {
+    earningsRows.push({ label: "Reimbursement / Klaim", amount: Number(p.reimbursements || 0) });
+  }
+
+  const tabunganMandiri = findDeduction("tabungan_mandiri");
+  const sisaBulan = Number(p.cashbon_remaining_months || 0);
+
+  const deductionsRows: Array<{ label: string; amount: number; unit?: string; customDisplay?: string }> = [
+    { label: "PPh Pasal 21 (TER Bulanan)", amount: Number(p.pph21_tax || 0) },
+    { label: "Potongan Koperasi / Pinjaman", amount: Number(p.cashbon_deduction || 0) },
+    { label: "Tabungan Mandiri", amount: Number(tabunganMandiri?.amount || 0) },
+    {
+      label: "Sisa Bulan Pinjaman",
+      amount: 0,
+      unit: "",
+      customDisplay: sisaBulan > 0 ? `${sisaBulan} Bulan` : "-",
+    },
+  ];
+
+  // Include statutory or configured BPJS deductions if non-zero
+  if (p.itemized_deductions && p.itemized_deductions.length > 0) {
+    let addedKes = false;
+    let addedTk = false;
+    for (const d of p.itemized_deductions) {
+      if (d.comp_key === "tabungan_mandiri") continue;
+      let amt = Number(d.amount || 0);
+      if (d.comp_key === "bpjs_kes_manual") {
+        amt += Number(p.bpjs_kes_employee || 0);
+        addedKes = true;
+      } else if (d.comp_key === "bpjs_tk_manual") {
+        amt += Number(p.bpjs_tk_employee || 0);
+        addedTk = true;
+      }
+      if (amt > 0) {
+        deductionsRows.push({ label: d.label, amount: amt });
+      }
+    }
+    if (!addedKes && Number(p.bpjs_kes_employee || 0) > 0) {
+      deductionsRows.push({ label: "BPJS Kesehatan", amount: Number(p.bpjs_kes_employee) });
+    }
+    if (!addedTk && Number(p.bpjs_tk_employee || 0) > 0) {
+      deductionsRows.push({ label: "BPJS Ketenagakerjaan", amount: Number(p.bpjs_tk_employee) });
+    }
+  } else {
+    if (Number(p.bpjs_kes_employee || 0) > 0) {
+      deductionsRows.push({ label: "BPJS Kesehatan", amount: Number(p.bpjs_kes_employee) });
+    }
+    if (Number(p.bpjs_tk_employee || 0) > 0) {
+      deductionsRows.push({ label: "BPJS Ketenagakerjaan", amount: Number(p.bpjs_tk_employee) });
+    }
+  }
+
+  if (Number(p.unpaid_leave_deduction || 0) > 0) {
+    deductionsRows.push({ label: "Potongan Cuti Tidak Dibayar", amount: Number(p.unpaid_leave_deduction) });
+  }
 
   // Any remaining uncategorized other_deductions
   const itemizedDedSum = (p.itemized_deductions ?? []).reduce((acc, x) => acc + Number(x.amount || 0), 0);
@@ -300,11 +356,11 @@ export function downloadPayslipPdf(p: PayslipPdfInput): void {
     const d = deductionsRows[i];
     tableBody.push([
       e ? e.label : "",
-      e ? "Rp" : "",
-      e ? formatNumberID(e.amount) : "",
+      e ? (e.unit ?? "Rp") : "",
+      e ? (e.customDisplay ?? formatNumberID(e.amount)) : "",
       d ? d.label : "",
-      d ? "Rp" : "",
-      d ? formatNumberID(d.amount) : "",
+      d ? (d.unit ?? "Rp") : "",
+      d ? (d.customDisplay ?? formatNumberID(d.amount)) : "",
     ]);
   }
 

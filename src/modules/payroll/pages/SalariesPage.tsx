@@ -80,8 +80,8 @@ export default function SalariesPage() {
   });
 
   const toggleCompMut = useMutation({
-    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
-      apiFetch(`/api/payroll/components/${id}`, { method: "PATCH", body: JSON.stringify({ enabled }) }),
+    mutationFn: (payload: { id: string; enabled?: boolean; kind?: "allowance" | "deduction" }) =>
+      apiFetch(`/api/payroll/components/${payload.id}`, { method: "PATCH", body: JSON.stringify(payload) }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["payroll", "components"] }),
   });
 
@@ -271,7 +271,7 @@ export default function SalariesPage() {
 
             <div className="mt-4 divide-y divide-rule">
               {allComponents.map((c) => (
-                <div key={c.id} className="flex items-center justify-between py-2.5">
+                <div key={c.id} className="flex items-center justify-between gap-2 py-2.5">
                   <label className="flex items-center gap-2.5 text-sm font-medium text-ink">
                     <input
                       type="checkbox"
@@ -280,16 +280,30 @@ export default function SalariesPage() {
                       className="h-4 w-4 accent-accent"
                     />
                     <span>{c.label}</span>
-                    <span className="font-mono text-[10px] uppercase text-muted">({c.kind})</span>
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => deleteCompMut.mutate(c.id)}
-                    className="rounded p-1 text-muted hover:text-[var(--color-danger)]"
-                    title="Remove title"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={c.kind}
+                      onChange={(e) =>
+                        toggleCompMut.mutate({
+                          id: c.id,
+                          kind: e.target.value as "allowance" | "deduction",
+                        })
+                      }
+                      className="rounded border border-rule bg-paper px-2 py-1 font-mono text-[11px] text-ink"
+                    >
+                      <option value="allowance">+ Earnings (A)</option>
+                      <option value="deduction">- Deductions (B)</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => deleteCompMut.mutate(c.id)}
+                      className="rounded p-1 text-muted hover:text-[var(--color-danger)]"
+                      title="Remove title"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
