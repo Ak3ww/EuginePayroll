@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { EmployeeAuthProvider } from "@/context/EmployeeAuthContext";
 import { BrandLoader } from "@/components/kit";
 import { AdminShell, Forbidden, RequireStaff, RoleGate } from "@/components/shell/AdminShell";
+import { RouteErrorBoundary } from "@/components/shell/RouteErrorBoundary";
 import { PortalGuard } from "@/components/portal-shell/PortalShell";
 import { adminRoutes, homeForRole } from "@/modules/registry";
 import {
@@ -41,8 +42,9 @@ export default function App() {
         <AuthProvider>
           <EmployeeAuthProvider>
             <Toaster position="top-right" richColors closeButton />
-            <Suspense fallback={<BrandLoader fullScreen />}>
-              <Routes>
+            <RouteErrorBoundary>
+              <Suspense fallback={<BrandLoader fullScreen />}>
+                <Routes>
                 <Route path="/" element={<HomeRedirect />} />
                 <Route path="/auth" element={<AuthPage />} />
                 <Route path="/employee-login" element={<EmployeeLoginPage />} />
@@ -78,7 +80,8 @@ export default function App() {
 
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
-            </Suspense>
+              </Suspense>
+            </RouteErrorBoundary>
           </EmployeeAuthProvider>
         </AuthProvider>
       </BrowserRouter>

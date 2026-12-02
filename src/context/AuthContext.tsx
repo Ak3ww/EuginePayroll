@@ -50,7 +50,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    void refresh();
+    const p = window.location.pathname;
+    if (p.startsWith("/portal") || p === "/employee-login") {
+      setLoading(false);
+    } else {
+      void refresh();
+    }
   }, []);
 
   const logout = async () => {

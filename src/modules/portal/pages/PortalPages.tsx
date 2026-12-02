@@ -5,7 +5,7 @@ import { Clock, Download, Eye, Plus, X } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useEmployeeAuth } from "@/context/EmployeeAuthContext";
 import { downloadPayslipPdf, formatMonthLabel, type PayslipPdfInput } from "@/lib/format";
-import { SlipGajiPreviewBody } from "@/modules/payroll/pages/PayrollSheetPage";
+import { SlipGajiPreviewBody } from "@/components/kit/SlipGajiPreview";
 import { BrandLoader, EmptyState, Money, PageHeader, SectionCard, StatTile, StatusBadge } from "@/components/kit";
 
 export function PortalHomePage() {

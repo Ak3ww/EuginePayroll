@@ -82,13 +82,17 @@ export function AdminShell() {
     setMobileOpen(false);
     const prefersReduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (prefersReduced || !mainRef.current) return;
-    const targets = mainRef.current.querySelectorAll(".gsap-stagger");
-    if (targets.length === 0) return;
-    gsap.fromTo(
-      targets,
-      { opacity: 0, y: 10 },
-      { opacity: 1, y: 0, duration: 0.36, stagger: 0.06, ease: "power3.out", clearProps: "transform" }
-    );
+    try {
+      const targets = mainRef.current.querySelectorAll(".gsap-stagger");
+      if (targets.length === 0) return;
+      gsap.fromTo(
+        targets,
+        { opacity: 0, y: 10 },
+        { opacity: 1, y: 0, duration: 0.32, stagger: 0.05, ease: "power3.out", clearProps: "all" }
+      );
+    } catch {
+      // Fallback safely if GSAP cannot animate
+    }
   }, [location.pathname]);
 
   const handleLogout = async () => {

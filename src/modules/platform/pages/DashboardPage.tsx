@@ -28,12 +28,19 @@ interface DashboardResponse {
 
 export default function DashboardPage() {
   const { user, role } = useAuth();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: ["platform", "dashboard", role],
     queryFn: () => apiFetch<DashboardResponse>("/api/platform/dashboard"),
   });
 
-  if (isLoading || !data) return <BrandLoader />;
+  if (isLoading) return <BrandLoader />;
+  if (isError || !data) {
+    return (
+      <div className="wb-card p-6 text-sm text-muted">
+        Gagal memuat dashboard: {error instanceof Error ? error.message : "Terjadi kesalahan"}
+      </div>
+    );
+  }
 
   const canSeeMoney = role === "owner" || role === "finance";
 
@@ -88,7 +95,7 @@ export default function DashboardPage() {
                   <XAxis dataKey="department" tick={{ fontSize: 11 }} interval={0} angle={-10} textAnchor="end" height={48} />
                   <YAxis tickFormatter={(v) => `${Math.round(Number(v) / 1_000_000)}M`} tick={{ fontSize: 11 }} width={44} />
                   <Tooltip formatter={(value) => formatIDR(Number(value))} />
-                  <Bar dataKey="total_net" fill="#074db7" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="total_net" fill="#074db7" radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
